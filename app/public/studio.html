@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="vi">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>HistoryAI Studio</title><link rel="stylesheet" href="/styles.css"></head>
+<body>
+  <header class="topbar"><a class="brand" href="/"><span class="brand-mark">H</span><span><strong>HistoryAI</strong><small>Xưởng phim tài liệu</small></span></a><div><button class="button secondary" id="flow-settings-button">Kết nối Google Flow</button> <button class="button secondary" id="settings-button">Kết nối AI · Vilao</button></div></header>
+  <main>
+    <section class="hero"><div><p class="eyebrow">TỪ KỊCH BẢN ĐẾN PHIM LỊCH SỬ</p><h1>Kể lịch sử bằng <em>âm thanh và hình ảnh.</em></h1><p class="lede">Dán lời thuyết minh → tạo và duyệt cảnh → tạo ảnh/video bằng Google Flow → kiểm tra và xuất phim. Tiến độ được lưu để tiếp tục khi cần.</p></div><div class="hero-actions"><button id="new-button" class="button primary">+ Nhập kịch bản</button><button id="demo-button" class="button secondary">Chạy bản mẫu</button></div></section>
+    <p id="notice" class="notice" role="status" aria-live="polite"></p>
+    <section class="workspace"><aside class="projects-panel"><div class="panel-heading"><h2>Dự án</h2><button id="refresh-button" class="icon-button" title="Làm mới">↻</button></div><div id="project-list"></div></aside><section id="detail-panel" class="detail-panel"><p>Chọn dự án hoặc bấm Nhập kịch bản để bắt đầu.</p></section></section>
+  </main>
+  <dialog id="new-dialog"><form id="new-form">
+    <div class="dialog-heading"><h2 id="form-heading">Nhập kịch bản</h2><button type="button" class="icon-button" data-close>×</button></div>
+    <label>Tên video<input name="title" required maxlength="300" placeholder="Ví dụ: Hành trình Apollo 11"></label>
+    <label>Kịch bản từ tệp (không bắt buộc)<input type="file" id="script-file" accept=".txt,.md,text/plain,text/markdown"></label>
+    <label>Lời thuyết minh — dán toàn bộ kịch bản tại đây<textarea name="script" required rows="11" maxlength="100000" placeholder="Chỉ nhập những gì giọng đọc sẽ nói. Có thể bắt đầu bằng đoạn 30–60 giây hoặc kịch bản dài khoảng 10 phút."></textarea></label>
+    <p id="word-count" class="muted"></p>
+    <div class="form-grid"><label>Ngôn ngữ<select name="language"><option value="vi-VN">Tiếng Việt</option><option value="en-US">Tiếng Anh</option></select></label><label>Phong cách hình ảnh<select name="visualStyle"><option value="cinematic-documentary">Điện ảnh chân thực</option><option value="2d-animation">Hoạt hình 2D</option><option value="3d-animation">Hoạt hình 3D</option><option value="anime">Hoạt hình Nhật Bản</option><option value="watercolor-illustration">Minh họa màu nước</option><option value="storybook-illustration">Minh họa truyện</option></select></label><label>Độ phân giải xuất<select name="resolution"><option value="1080">Full HD 1920×1080 — mặc định</option><option value="720">HD 1280×720 — nhanh hơn</option></select></label></div>
+    <div class="form-grid"><label>Nguồn giọng đọc<select name="ttsProvider"><option value="vieneu-turbo">VieNeu Turbo — trên máy</option><option value="windows-sapi">Giọng Windows</option><option value="imported-audio">Dùng tệp giọng đọc riêng</option></select></label><label>Chọn giọng<select name="voice" id="voice-list"><option value="">Tự chọn</option></select></label></div>
+    <div id="voice-preview-row" class="voice-preview"><button type="button" class="button secondary" id="preview-voice">▶ Nghe thử giọng</button><span id="voice-preview-status" class="muted" role="status"></span><audio id="voice-preview-audio" class="hidden" controls preload="none"></audio></div>
+    <label id="audio-upload-row" class="hidden">Tệp giọng đọc WAV/MP3<input type="file" id="audio-file" accept=".wav,.mp3,audio/wav,audio/mpeg"></label>
+    <section class="reference-picker">
+      <label>Ảnh tham chiếu phong cách/nhân vật (không bắt buộc)<input type="file" id="reference-files" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" multiple></label>
+      <p class="muted">Tối đa 6 ảnh. Flow sẽ nhận các ảnh này ở mọi cảnh để giữ phong cách, khuôn mặt, trang phục và bảng màu nhất quán.</p>
+      <div id="reference-preview" class="reference-preview"></div>
+    </section>
+    <section class="source-picker">
+      <div class="panel-heading"><div><strong>Nguồn lịch sử tự cung cấp</strong><p class="muted">Không bắt buộc. Thêm tiêu đề, đường dẫn và đoạn trích nguyên văn để Fact Check đối chiếu.</p></div><button type="button" class="button secondary" id="add-source">+ Thêm nguồn</button></div>
+      <div id="source-list" class="source-list"></div>
+    </section>
+    <p class="form-error notice" role="alert"></p><div class="dialog-actions"><button type="button" class="button secondary" data-close>Đóng</button><button type="submit" class="button primary">Lưu kịch bản</button></div>
+  </form></dialog>
+  <dialog id="settings-dialog"><form id="settings-form">
+    <div class="dialog-heading"><h2>Kết nối AI</h2><button type="button" class="icon-button" data-close>×</button></div>
+    <p>Vilao dùng kết nối tương thích OpenAI. Nhập đúng tên mô hình được cấp trên tài khoản của bạn. Khi bật AI, kịch bản, nguồn và ảnh được gửi đến dịch vụ bạn cấu hình.</p>
+    <label>Kiểu kết nối<select name="kind"><option value="compatible">Vilao / API tương thích OpenAI</option><option value="ollama">Ollama trên máy</option></select></label>
+    <label>Địa chỉ API gốc<input name="endpoint" type="url" required value="https://api.vilao.ai/v1"></label>
+    <label>Mô hình văn bản / DeepSeek<input name="model" list="ai-models" placeholder="Tên mô hình chính xác từ Vilao"></label>
+    <datalist id="ai-models"></datalist><button type="button" class="button secondary" id="load-models">Lấy danh sách mô hình (sau khi lưu khóa)</button>
+    <label>Mô hình kiểm tra ảnh<input name="visionModel" list="ai-models" placeholder="Chỉ chọn mô hình có hỗ trợ đọc ảnh"></label>
+    <p class="muted">Hoạt hình 2D/3D và các kiểu minh họa bắt buộc dùng mô hình đọc ảnh để tự loại người thật hoặc sai phong cách trước khi xuất video.</p>
+    <label>Khóa API<input name="apiKey" type="password" autocomplete="off" placeholder="Nhập khóa tại đây; để trống để giữ khóa đã lưu"></label>
+    <p class="muted">Khóa lưu riêng trên máy, không nằm trong dự án hoặc mã nguồn và không được gửi lại về trình duyệt. Không dùng sk-your-api-key trong ví dụ.</p>
+    <p id="service-status" role="status"></p><p class="form-error notice" role="alert"></p>
+    <div class="dialog-actions"><button type="button" class="button secondary" id="test-ai">Kiểm tra kết nối đã lưu</button><button type="submit" class="button primary">Lưu kết nối</button></div>
+  </form></dialog>
+  <dialog id="flow-settings-dialog"><form id="flow-settings-form">
+    <div class="dialog-heading"><h2>Kết nối Google Flow</h2><button type="button" class="icon-button" data-close>×</button></div>
+    <p>gflow CLI là chế độ tự động được khuyên dùng. Nó điều khiển phiên Google Flow hợp lệ của bạn bằng Chrome, dùng đúng credit/hạn mức và tải từng kết quả thẳng về cảnh tương ứng. Công cụ không vượt hạn mức hoặc tự xử lý đăng nhập/2FA.</p>
+    <label>Đường dẫn dự án Flow<input name="projectUrl" type="url" required placeholder="https://flow.google.com/project/..."></label>
+    <label>Trình duyệt Brave/Chrome/Edge<input name="browserPath" required value="C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe"></label>
+    <p class="form-error notice" role="alert"></p>
+    <section class="settings-section"><h3>gflow CLI — khuyên dùng</h3><p id="gflow-status" role="status">Đã cài trong HistoryAI. Mở đúng dự án bằng Chrome một lần rồi kiểm tra.</p><div class="dialog-actions"><button type="button" class="button secondary" id="login-gflow">1. Mở dự án bằng gflow</button><button type="button" class="button secondary" id="test-gflow">2. Kiểm tra gflow</button></div></section>
+    <details><summary>Chế độ trình duyệt cũ</summary><p class="muted">Chỉ dùng khi gflow tạm không tương thích với thay đổi giao diện Flow.</p>
+    <p id="flow-status" role="status"></p>
+    <div class="dialog-actions"><button type="button" class="button secondary" id="login-flow">Mở Brave để đăng nhập</button><button type="button" class="button secondary" id="test-flow">Kiểm tra trình duyệt cũ</button></div></details>
+    <div class="dialog-actions"><button type="submit" class="button primary">Lưu kết nối Flow</button></div>
+  </form></dialog>
+  <script type="module" src="/studio.js"></script>
+</body></html>

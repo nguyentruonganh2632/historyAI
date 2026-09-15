@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HistoryAI Studio</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="grain"></div>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="HistoryAI home">
+      <span class="brand-mark">H</span>
+      <span><strong>HistoryAI</strong><small>Documentary Studio</small></span>
+    </a>
+    <div class="system-state"><span class="pulse"></span><span id="system-label">Local director ready</span></div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div>
+        <p class="eyebrow">AUDIO-MASTER PRODUCTION</p>
+        <h1>Turn a narration into a <em>resumable</em> historical film.</h1>
+        <p class="lede">One Director coordinates research, timing, visual generation, quality control, subtitles, and the final FFmpeg render—without losing finished work.</p>
+      </div>
+      <div class="hero-actions">
+        <button id="demo-button" class="button primary">Run 45-second demo</button>
+        <button id="new-button" class="button secondary">New project</button>
+      </div>
+    </section>
+
+    <section class="workspace">
+      <aside class="projects-panel">
+        <div class="panel-heading">
+          <div><p class="eyebrow">PROJECTS</p><h2>Productions</h2></div>
+          <button id="refresh-button" class="icon-button" title="Refresh">↻</button>
+        </div>
+        <div id="project-list" class="project-list"><p class="muted">Loading…</p></div>
+      </aside>
+
+      <section id="detail-panel" class="detail-panel">
+        <div class="empty-state">
+          <span class="large-mark">H</span>
+          <h2>Select a production</h2>
+          <p>Inspect its stages, resume after a pause, or review its final output.</p>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <dialog id="new-dialog">
+    <form id="new-form" method="dialog">
+      <div class="dialog-heading">
+        <div><p class="eyebrow">NEW PRODUCTION</p><h2>Start with narration</h2></div>
+        <button type="button" class="icon-button" id="close-dialog">×</button>
+      </div>
+      <label>Title<input name="title" required placeholder="The Fall of Constantinople"></label>
+      <label>Narration<textarea name="script" required rows="11" placeholder="Paste a 30–60 second historical narration…"></textarea></label>
+      <div class="dialog-actions">
+        <button type="button" class="button secondary" id="cancel-dialog">Cancel</button>
+        <button type="submit" class="button primary">Create project</button>
+      </div>
+    </form>
+  </dialog>
+
+  <template id="detail-template">
+    <div class="detail-header">
+      <div><p class="eyebrow project-id"></p><h2 class="project-title"></h2><p class="project-meta"></p></div>
+      <div class="run-controls">
+        <select class="visual-provider" aria-label="Visual provider">
+          <option value="gflow-cli">gflow CLI — tự động, khuyên dùng</option>
+          <option value="flow-browser">Flow tự động bằng trình duyệt</option>
+          <option value="flow-manifest">Flow batch manifest</option>
+          <option value="flow-cli">Flow: công cụ dòng lệnh khác</option>
+          <option value="local-card">Local test cards</option>
+        </select>
+        <button class="button primary run-button">Run / resume</button>
+      </div>
+    </div>
+    <div class="alert hidden"></div>
+    <div class="timeline"></div>
+    <div class="output-card hidden">
+      <div><p class="eyebrow">FINAL OUTPUT</p><h3>test.mp4</h3><p>16:9 H.264 · narration master · embedded subtitles</p></div>
+      <a class="button secondary output-link" target="_blank">Open video</a>
+    </div>
+  </template>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

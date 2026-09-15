@@ -1,0 +1,126 @@
+{
+  "schemaVersion": 1,
+  "language": "vi-VN",
+  "providers": {
+    "research": "local-evidence",
+    "factCheck": "local-evidence",
+    "tts": "vieneu-turbo",
+    "timing": "faster-whisper",
+    "visual": "gflow-cli",
+    "visualQa": "local-structural",
+    "renderer": "ffmpeg"
+  },
+  "tts": {
+    "voice": "",
+    "rate": 0,
+    "volume": 100
+  },
+  "timing": {
+    "model": "small",
+    "pauseBoundaryMs": 320,
+    "minimumSemanticBeatMs": 900,
+    "minimumClauseBeatMs": 1100,
+    "maximumShortMergeMs": 5000
+  },
+  "visual": {
+    "width": 1280,
+    "height": 720,
+    "model": "nano-banana",
+    "videoModel": "flow-video",
+    "maxAttempts": 3,
+    "concurrency": 1,
+    "flowCli": {
+      "command": "",
+      "args": [
+        "generate",
+        "--model",
+        "nano-banana",
+        "--prompt-file",
+        "{promptFile}",
+        "--output",
+        "{output}"
+      ],
+      "videoArgs": [
+        "generate-video",
+        "--prompt-file",
+        "{promptFile}",
+        "--duration-ms",
+        "{durationMs}",
+        "--output",
+        "{output}"
+      ]
+    },
+    "gflowCli": {
+      "command": "",
+      "prefixArgs": [],
+      "timeoutMs": 1200000
+    }
+  },
+  "budget": {
+    "profile": "BALANCED",
+    "preferredVideoRatio": 0.28,
+    "maxVideoScenes": null,
+    "maxVideoSeconds": null,
+    "maxFlowCredits": null,
+    "imageCostUnit": 1,
+    "videoCostUnit": 8,
+    "enforceManualOverrides": false,
+    "openingVideoEnabled": true,
+    "openingVideoMinSeconds": 10,
+    "openingVideoMaxSeconds": 20
+  },
+  "qa": {
+    "minimumWidth": 1024,
+    "minimumHeight": 576,
+    "aspectTolerance": 0.03,
+    "minimumChannelDeviation": 3,
+    "minimumRelevanceScore": 80,
+    "minimumHistoricalScore": 70,
+    "manualReviewMode": false,
+    "warningPolicy": "continue",
+    "strictWarnings": false,
+    "staticWarningSeconds": 6,
+    "blackDurationSeconds": 0.12,
+    "blackPixelThreshold": 0.03,
+    "freezeDurationSeconds": 2.5,
+    "freezeNoiseThresholdDb": -50
+  },
+  "audio": {
+    "targetLufs": -16,
+    "peakLimitDb": -1.5,
+    "normalizationToleranceLufs": 1.5,
+    "musicEnabled": false,
+    "musicPath": "",
+    "musicGainDb": -15,
+    "duckingEnabled": true,
+    "duckingStrength": 8,
+    "fadeInSeconds": 2,
+    "fadeOutSeconds": 3,
+    "sfxEvents": []
+  },
+  "subtitles": {
+    "enabled": true,
+    "maxCharactersPerLine": 42,
+    "maxLines": 2,
+    "minimumCueMs": 700,
+    "safeMarginPercent": 5
+  },
+  "transitions": {
+    "type": "HARD_CUT",
+    "dissolveFrames": 3
+  },
+  "render": {
+    "imageMotion": true,
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "videoCodec": "libx264",
+    "audioCodec": "aac",
+    "preset": "veryfast",
+    "crf": 20
+  },
+  "director": {
+    "stageAttempts": 2,
+    "lockStaleAfterMs": 14400000
+  }
+}

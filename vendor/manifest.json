@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "components": [
+    {
+      "name": "ContentMachine",
+      "repository": "https://github.com/Saganaki22/ContentMachine",
+      "commit": "4819f9fc89926c2e8dfb3a215108be1a72dbe85f",
+      "defaultBranch": "main",
+      "license": "Apache-2.0",
+      "status": "evaluated-not-vendored",
+      "reuseDecision": "Reference UI, project restore, pause/resume, asset selection, and version-history patterns only; do not adopt the pipeline core.",
+      "evaluation": "docs/oss-evaluation.md"
+    },
+    {
+      "name": "video-agent-skills",
+      "repository": "https://github.com/chenyuxiaojin/video-agent-skills",
+      "commit": "fc80890c7578279279bee301370a9f58d8123ec0",
+      "defaultBranch": "main",
+      "license": "MIT",
+      "status": "evaluated-not-vendored",
+      "reuseDecision": "Reference worker roles, artifact handoffs, quality checkpoints, and resume semantics; rewrite execution code for HistoryAI.",
+      "evaluation": "docs/oss-evaluation.md"
+    },
+    {
+      "name": "AI Historian",
+      "repository": "https://github.com/pancodo/gemini-live-agent-challenge",
+      "commit": "4f76430b12d250f15f3a733c40e6c006afdf10fb",
+      "defaultBranch": "main",
+      "license": "MIT",
+      "status": "evaluated-not-vendored",
+      "reuseDecision": "Reference research aggregation, fact validation, visual bible, anachronism guards, and visual-routing concepts only.",
+      "evaluation": "docs/oss-evaluation.md"
+    },
+    {
+      "name": "video_agent",
+      "repository": "https://github.com/hyang0129/video_agent",
+      "commit": "0b5b439247f734dc4a9b993b656da18a064791a7",
+      "defaultBranch": "master",
+      "license": "MIT in LICENSE and pyproject.toml; README says PolyForm-Noncommercial-1.0.0",
+      "licenseStatus": "conflicting-upstream-metadata",
+      "status": "evaluated-not-vendored",
+      "reuseDecision": "Reference artifact, selective-retry, and render-spec patterns only; do not copy code until written maintainer clarification or qualified legal review resolves the license discrepancy.",
+      "evaluation": "docs/oss-evaluation.md"
+    }
+  ]
+}
