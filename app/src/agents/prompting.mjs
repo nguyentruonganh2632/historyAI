@@ -3,7 +3,7 @@ import { atomicWriteFile, atomicWriteJson, ensureDir, sha256Object } from '../co
 import { readJson } from '../core/fs.mjs';
 import { readSceneManifest } from '../core/scene-manifest.mjs';
 import { loadStyleBible, stylePromptPrefix } from '../core/style-bible.mjs';
-import { referenceCatalog, referencesForScene } from '../core/reference-manager.mjs';
+import { referenceCatalog, referencesForScene, matchSceneReferences, MAX_SCENE_REFERENCES } from '../core/reference-manager.mjs';
 import { guardVisualPrompt } from '../core/prompt-guard.mjs';
 import { isInvalidAiOutput } from '../providers/intelligence.mjs';
 
@@ -19,6 +19,7 @@ export class PromptingAgent {
     await ensureDir(promptDirectory);
     const prompts = [];
     const artifacts = [];
+    const referenceOverflow = [];
     const overrides = await readJson(path.join(context.paths.input, 'prompt-overrides.json'), {});
     const references = await referenceCatalog(context.paths);
     const styleBible = await loadStyleBible(context.paths, context.project);
@@ -27,7 +28,14 @@ export class PromptingAgent {
     for (const [sceneIndex, scene] of storyboard.scenes.entries()) {
       const isVideo = scene.media_type === 'VIDEO';
       const isStrictIllustration = styleBible.style_qa_required === true;
-      const selectedReferences = referencesForScene(scene, references.images);
+      const selectedReferences = referencesForScene(scene, references.images, { maxReferences: context.config.visual?.maxSceneReferences });
+      // Attaching more than the host accepts makes Flow drop references silently, which surfaces
+      // later as unexplained identity drift. Record the overflow so the operator can reorder the
+      // project manifest (first entries win) instead of debugging a mystery.
+      const matchedReferenceCount = matchSceneReferences(scene, references.images).length;
+      if (matchedReferenceCount > selectedReferences.length) {
+        referenceOverflow.push({ sceneId: scene.id, matched: matchedReferenceCount, attached: selectedReferences.length });
+      }
       const referenceBlock = selectedReferences.length ? `[CANONICAL REFERENCES] ${selectedReferences.map(reference => `${reference.entity_type}:${reference.entity_id || reference.originalName}${reference.description ? ` — ${reference.description}` : ''}${reference.visual_constraints ? `; constraints: ${reference.visual_constraints}` : ''}${reference.prompt_fragment ? `; ${reference.prompt_fragment}` : ''}`).join(' | ')}.` : '';
       const previousScene = storyboard.scenes[sceneIndex - 1] || null;
       const nextScene = storyboard.scenes[sceneIndex + 1] || null;
@@ -115,7 +123,7 @@ export class PromptingAgent {
       artifacts.push({ id: `prompt.${scene.id}`, kind: 'visual-prompt', path: promptFile });
     }
     const outputPath = path.join(context.paths.artifacts, 'prompts', 'prompts.json');
-    await atomicWriteJson(outputPath, { schemaVersion: 4, sceneManifest: 'artifacts/scenes/scene-manifest.json', visualStyle, styleBible, stylePrefix, referenceImages: references.images, prompts });
+    await atomicWriteJson(outputPath, { schemaVersion: 4, sceneManifest: 'artifacts/scenes/scene-manifest.json', visualStyle, styleBible, stylePrefix, referenceImages: references.images, maxSceneReferences: Number(context.config.visual?.maxSceneReferences) || MAX_SCENE_REFERENCES, referenceOverflow, prompts });
     const scenePath = path.join(context.paths.artifacts, 'scenes', 'scene-manifest.json');
     await atomicWriteJson(scenePath, storyboard);
     artifacts.unshift({ id: 'prompt.manifest', kind: 'prompt-manifest', path: outputPath });

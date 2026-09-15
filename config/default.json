@@ -54,7 +54,8 @@
       "command": "",
       "prefixArgs": [],
       "timeoutMs": 1200000
-    }
+    },
+    "maxSceneReferences": 7
   },
   "budget": {
     "profile": "BALANCED",
@@ -76,6 +77,7 @@
     "minimumChannelDeviation": 3,
     "minimumRelevanceScore": 80,
     "minimumHistoricalScore": 70,
+    "minimumContinuityScore": 70,
     "manualReviewMode": false,
     "warningPolicy": "continue",
     "strictWarnings": false,

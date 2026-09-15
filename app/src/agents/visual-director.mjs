@@ -283,7 +283,7 @@ export class VisualDirectorAgent {
     for (const scene of scenes) {
       if (!scene.manual_media_override && !scene.locked) scene.original_media_type = scene.media_type;
       scene.style_bible_version = styleBible.version;
-      scene.reference_ids = referencesForScene(scene, referenceManifest.images).map(reference => reference.id);
+      scene.reference_ids = referencesForScene(scene, referenceManifest.images, { maxReferences: context.config.visual?.maxSceneReferences }).map(reference => reference.id);
     }
 
     const manifest = validateSceneManifest({

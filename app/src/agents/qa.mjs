@@ -181,6 +181,7 @@ export class QaAgent {
           const semanticDefects = [
             ...(semantic.relevanceScore < (context.config.qa.minimumRelevanceScore || 80) ? [`Nội dung chỉ đạt ${semantic.relevanceScore}/100.`] : []),
             ...(semantic.historicalPlausibilityScore < (context.config.qa.minimumHistoricalScore || 70) ? [`Độ phù hợp lịch sử chỉ đạt ${semantic.historicalPlausibilityScore}/100.`] : []),
+            ...(semantic.continuityScore < (context.config.qa.minimumContinuityScore || 70) ? [`Độ liền mạch với cảnh trước chỉ đạt ${semantic.continuityScore}/100.`] : []),
             ...(strictStyleQa && !semantic.styleMatch ? [`Sai phong cách: hệ thống nhận diện “${semantic.detectedVisualMedium}”, không đúng visual medium bắt buộc.`] : []),
             ...(Number.isFinite(semantic.styleConsistencyScore) && semantic.styleConsistencyScore < (strictStyleQa ? 90 : 65) ? [`Độ nhất quán Style Bible chỉ đạt ${semantic.styleConsistencyScore}/100.`] : []),
             ...(Number.isFinite(semantic.referenceConsistencyScore) && semantic.referenceConsistencyScore < 65 ? [`Độ nhất quán thực thể tham chiếu chỉ đạt ${semantic.referenceConsistencyScore}/100.`] : []),

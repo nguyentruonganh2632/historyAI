@@ -66,6 +66,42 @@ test('vision QA rejects a merely on-topic image and regenerates with its correct
   } finally { await rm(projectDir, { recursive: true, force: true }); }
 });
 
+test('vision QA rejects a scene that breaks continuity with the previous one and regenerates it', async () => {
+  const projectDir = await mkdtemp(path.join(os.tmpdir(), 'historyai-continuity-qa-'));
+  const artifacts = path.join(projectDir, 'artifacts');
+  const rawPath = path.join(artifacts, 'visuals', 'raw', 'scene-001.png');
+  let reviews = 0;
+  let correctionText = '';
+  try {
+    await ensureDir(path.dirname(rawPath));
+    await sharp({ create: { width: 1280, height: 720, channels: 3, background: '#527aa0' } }).png().toFile(rawPath);
+    const scene = { id: 'scene-001', narrationExcerpt: 'The commander crosses the river at dawn.' };
+    await atomicWriteJson(path.join(artifacts, 'storyboards', 'storyboard.json'), { scenes: [scene] });
+    await atomicWriteJson(path.join(artifacts, 'prompts', 'prompts.json'), { prompts: [{ sceneId: scene.id, text: 'commander crossing river', acceptanceCriteria: ['commander keeps the same uniform'], promptHash: 'a'.repeat(64), promptFile: 'artifacts/prompts/scenes/scene-001.txt' }] });
+    await atomicWriteFile(path.join(artifacts, 'prompts', 'scenes', 'scene-001.txt'), 'commander crossing river');
+    await atomicWriteJson(path.join(artifacts, 'visuals', 'jobs.json'), { provider: 'test-visual', jobs: { [scene.id]: { attempts: 1, status: 'succeeded' } } });
+    const context = {
+      paths: { projectDir, artifacts },
+      config: { ai: { semanticQa: true }, visual: { maxAttempts: 3 }, qa: { minimumWidth: 1, minimumHeight: 1, aspectTolerance: 0.03, minimumChannelDeviation: 0, minimumRelevanceScore: 80, minimumHistoricalScore: 70, minimumContinuityScore: 70 } },
+      providers: {
+        // Every other score is excellent and `defects` is deliberately empty: continuityScore alone
+        // must drive the rejection. A run that ignores continuityScore would pass this scene on
+        // review 1, so this test fails against the pre-fix agent.
+        ai: { settings: { visionModel: 'test-vision' }, async json() { reviews += 1; return reviews === 1
+          ? { relevanceScore: 95, historicalPlausibilityScore: 90, continuityScore: 25, missingCriteria: [], defects: [], uncertainties: [], unwantedTextOrWatermark: false, correctionPrompt: 'Restore the dark blue uniform and the same river bank as the previous scene.' }
+          : { relevanceScore: 95, historicalPlausibilityScore: 90, continuityScore: 92, missingCriteria: [], defects: [], uncertainties: [], unwantedTextOrWatermark: false, correctionPrompt: '' }; } },
+        visual: { id: 'test-visual', kind: 'immediate', async generate({ prompt, outputPath }) { correctionText = await readFile(prompt.promptFile, 'utf8'); await sharp({ create: { width: 1280, height: 720, channels: 3, background: '#2c4a66' } }).png().toFile(outputPath); } },
+      },
+    };
+    await new QaAgent().run(context);
+    assert.equal(reviews, 2, 'a continuity break alone must trigger a regeneration');
+    assert.match(correctionText, /dark blue uniform/);
+    const report = await readJson(path.join(artifacts, 'qa', 'visual-qa.json'));
+    assert.equal(report.results[0].qaRegenerationsThisRun, 1);
+    assert.equal(report.results[0].qa_status, 'PASS');
+  } finally { await rm(projectDir, { recursive: true, force: true }); }
+});
+
 test('legacy strict illustrated prompts must pass Prompt Guard before QA can continue', async () => {
   const projectDir = await mkdtemp(path.join(os.tmpdir(), 'historyai-strict-style-qa-'));
   const artifacts = path.join(projectDir, 'artifacts');

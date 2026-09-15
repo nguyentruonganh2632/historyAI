@@ -28,7 +28,15 @@ export async function referenceCatalog(paths) {
   return manifest;
 }
 
-export function referencesForScene(scene, images) {
+// Google Flow's composer accepts a bounded number of ingredient references per generation
+// (omni-flash tops out at 7). Attaching more makes the host reject the request or silently drop
+// references, which shows up as unexplained identity drift rather than a clear error, so the cap
+// is enforced here — the single funnel both prompting and the visual director read from.
+export const MAX_SCENE_REFERENCES = 7;
+
+// Uncapped match. Exported so a caller can tell how many references a scene wanted before the cap
+// and warn the operator instead of silently generating with fewer.
+export function matchSceneReferences(scene, images) {
   if (scene.manual_reference_override) return images.filter(image => (scene.reference_selection || []).includes(image.id));
   const haystack = normalized([scene.narration, scene.visual_subject, scene.primarySubject, scene.location, scene.setting].join(' '));
   return images.filter(image => {
@@ -36,6 +44,15 @@ export function referencesForScene(scene, images) {
     const names = [image.entity_id, ...image.aliases].map(normalized).filter(Boolean);
     return names.some(name => haystack.includes(name));
   });
+}
+
+// Keeps the author's manifest order and drops only the overflow, so the scenes that already fit
+// under the cap keep the exact reference set — and therefore the exact fingerprints — they had.
+export function referencesForScene(scene, images, { maxReferences = MAX_SCENE_REFERENCES } = {}) {
+  const limit = Number.isFinite(Number(maxReferences)) && Number(maxReferences) > 0
+    ? Math.floor(Number(maxReferences))
+    : MAX_SCENE_REFERENCES;
+  return matchSceneReferences(scene, images).slice(0, limit);
 }
 
 export async function updateReferenceEntity(paths, referenceId, payload) {

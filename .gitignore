@@ -23,5 +23,6 @@ coverage/
 *.tmp
 __pycache__/
 *.pyc
+.claude/settings.local.json
 Thumbs.db
 .DS_Store
