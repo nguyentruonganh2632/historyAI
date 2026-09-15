@@ -1,11 +1,26 @@
 import path from 'node:path';
-import { atomicWriteFile, atomicWriteJson, ensureDir, sha256Object } from '../core/fs.mjs';
+import { atomicWriteFile, atomicWriteJson, ensureDir, exists, sha256Object } from '../core/fs.mjs';
 import { readJson } from '../core/fs.mjs';
 import { readSceneManifest } from '../core/scene-manifest.mjs';
 import { loadStyleBible, stylePromptPrefix } from '../core/style-bible.mjs';
 import { referenceCatalog, referencesForScene, matchSceneReferences, MAX_SCENE_REFERENCES } from '../core/reference-manager.mjs';
 import { guardVisualPrompt } from '../core/prompt-guard.mjs';
 import { isInvalidAiOutput } from '../providers/intelligence.mjs';
+
+// How many finished scenes to persist between checkpoints. `prompting` is the most expensive
+// stage per scene (one text-model call each) and a full project can run hundreds of scenes, so a
+// crash at the last scene must not discard the calls already paid for. Ten bounds the loss to a
+// few calls without rewriting the manifest on every iteration.
+const CHECKPOINT_EVERY = 10;
+
+// Everything that determines a scene's prompt: the scene itself plus the reference set it matched.
+// The fields this agent writes back into the scene are excluded on purpose — a resumed run reads
+// those fields from the manifest the previous run wrote, so hashing them would make the key differ
+// from the one recorded and the checkpoint would never be reused.
+function checkpointKey(scene, referenceIds) {
+  const { prompt, original_prompt, scene_status, reference_ids, ...source } = scene;
+  return sha256Object({ scene: source, referenceIds });
+}
 
 export class PromptingAgent {
   constructor() {
@@ -25,6 +40,21 @@ export class PromptingAgent {
     const styleBible = await loadStyleBible(context.paths, context.project);
     const stylePrefix = stylePromptPrefix(styleBible);
     const visualStyle = context.project.metadata?.visualStyle || 'cinematic-documentary';
+    const outputPath = path.join(context.paths.artifacts, 'prompts', 'prompts.json');
+    const scenePath = path.join(context.paths.artifacts, 'scenes', 'scene-manifest.json');
+    const writeManifest = async () => {
+      await atomicWriteJson(outputPath, { schemaVersion: 4, sceneManifest: 'artifacts/scenes/scene-manifest.json', visualStyle, styleBible, stylePrefix, referenceImages: references.images, maxSceneReferences: Number(context.config.visual?.maxSceneReferences) || MAX_SCENE_REFERENCES, referenceOverflow, checkpoints: checkpoint, prompts });
+      await atomicWriteJson(scenePath, storyboard);
+    };
+
+    // Resume finished scenes instead of paying the text model for them again. The scene manifest
+    // carries the prompt the previous run wrote, so a run that died at the last scene restarts
+    // near where it stopped rather than at scene one.
+    const previousManifest = await readJson(outputPath, null);
+    const checkpoint = previousManifest?.checkpoints || {};
+    // Entries already written to a checkpoint and not yet folded into this run's `prompts`.
+    const fresh = [];
+    let sinceCheckpoint = 0;
     for (const [sceneIndex, scene] of storyboard.scenes.entries()) {
       const isVideo = scene.media_type === 'VIDEO';
       const isStrictIllustration = styleBible.style_qa_required === true;
@@ -35,6 +65,20 @@ export class PromptingAgent {
       const matchedReferenceCount = matchSceneReferences(scene, references.images).length;
       if (matchedReferenceCount > selectedReferences.length) {
         referenceOverflow.push({ sceneId: scene.id, matched: matchedReferenceCount, attached: selectedReferences.length });
+      }
+      const referenceIds = selectedReferences.map(reference => reference.id);
+      const promptFile = path.join(promptDirectory, `${scene.id}.txt`);
+      const key = checkpointKey(scene, referenceIds);
+      const recorded = checkpoint[scene.id];
+      // A checkpoint is reusable only when it was produced by this same worker version from the
+      // same scene and references, and the prompt file it claims to have written still exists.
+      if (recorded && recorded.key === key && recorded.workerVersion === this.version && await exists(promptFile)) {
+        scene.prompt = recorded.prompt.text;
+        scene.original_prompt ||= recorded.prompt.text;
+        scene.scene_status = scene.scene_status === 'PLANNED' ? 'PROMPT_READY' : scene.scene_status;
+        prompts.push(recorded.prompt);
+        artifacts.push({ id: `prompt.${scene.id}`, kind: 'visual-prompt', path: promptFile });
+        continue;
       }
       const referenceBlock = selectedReferences.length ? `[CANONICAL REFERENCES] ${selectedReferences.map(reference => `${reference.entity_type}:${reference.entity_id || reference.originalName}${reference.description ? ` — ${reference.description}` : ''}${reference.visual_constraints ? `; constraints: ${reference.visual_constraints}` : ''}${reference.prompt_fragment ? `; ${reference.prompt_fragment}` : ''}`).join(' | ')}.` : '';
       const previousScene = storyboard.scenes[sceneIndex - 1] || null;
@@ -100,10 +144,9 @@ export class PromptingAgent {
       });
       text = guarded.text;
       if (!guarded.report.passed) throw new Error(`Prompt Guard rejected ${scene.id}: incomplete visual contract.`);
-      const promptFile = path.join(promptDirectory, `${scene.id}.txt`);
       await atomicWriteFile(promptFile, `${text}\n`);
       const promptHash = sha256Object({ text, model: mediaModel });
-      prompts.push({
+      const promptRecord = {
         sceneId: scene.id,
         mediaType: scene.media_type || 'IMAGE',
         suggestedMotion: scene.suggested_motion || 'hold',
@@ -114,18 +157,32 @@ export class PromptingAgent {
         model: mediaModel,
         durationMs: scene.durationMs,
         promptFile: `artifacts/prompts/scenes/${scene.id}.txt`,
-        referenceImageIds: selectedReferences.map(image => image.id),
+        referenceImageIds: referenceIds,
         promptGuard: guarded.report,
-      });
+      };
       scene.original_prompt ||= text;
       scene.prompt = text;
       scene.scene_status = scene.scene_status === 'PLANNED' ? 'PROMPT_READY' : scene.scene_status;
+      prompts.push(promptRecord);
+      fresh.push({ sceneId: scene.id, key, workerVersion: this.version, prompt: promptRecord });
       artifacts.push({ id: `prompt.${scene.id}`, kind: 'visual-prompt', path: promptFile });
+      sinceCheckpoint += 1;
+      // Persist partway through, so a crash late in a long project keeps the calls already paid
+      // for. The writes are ordered like the final ones: prompts.json first, then the scene
+      // manifest, so a crash between them leaves a manifest the next run can still resume from.
+      if (sinceCheckpoint >= CHECKPOINT_EVERY && sceneIndex < storyboard.scenes.length - 1) {
+        for (const entry of fresh) checkpoint[entry.sceneId] = { key: entry.key, workerVersion: entry.workerVersion, prompt: entry.prompt };
+        await writeManifest();
+        fresh.length = 0;
+        sinceCheckpoint = 0;
+      }
     }
-    const outputPath = path.join(context.paths.artifacts, 'prompts', 'prompts.json');
-    await atomicWriteJson(outputPath, { schemaVersion: 4, sceneManifest: 'artifacts/scenes/scene-manifest.json', visualStyle, styleBible, stylePrefix, referenceImages: references.images, maxSceneReferences: Number(context.config.visual?.maxSceneReferences) || MAX_SCENE_REFERENCES, referenceOverflow, prompts });
-    const scenePath = path.join(context.paths.artifacts, 'scenes', 'scene-manifest.json');
-    await atomicWriteJson(scenePath, storyboard);
+    for (const entry of fresh) checkpoint[entry.sceneId] = { key: entry.key, workerVersion: entry.workerVersion, prompt: entry.prompt };
+    // Scenes that no longer exist (a re-planned storyboard) must not linger and be counted next run.
+    const sceneIds = new Set(storyboard.scenes.map(scene => scene.id));
+    for (const sceneId of Object.keys(checkpoint)) if (!sceneIds.has(sceneId)) delete checkpoint[sceneId];
+
+    await writeManifest();
     artifacts.unshift({ id: 'prompt.manifest', kind: 'prompt-manifest', path: outputPath });
     artifacts.unshift({ id: 'scene.manifest', kind: 'scene-manifest', path: scenePath });
     return { artifacts };
