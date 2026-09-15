@@ -55,6 +55,8 @@ Commands:
   historyai character create <project-id> --name <name> --face-prompt <text>
       [--body-prompt <description>] [--personality <notes>] [--voice <name>]
       [--model nano2|nanopro] [--aliases <a,b>]
+  historyai character plan <project-id> [--plan] [--json]
+  historyai character auto <project-id> [--model nano2|nanopro]
   historyai demo [--synthetic-tts]
   historyai serve [--port 4311]
 
@@ -397,6 +399,106 @@ async function createCharacter(store, projectId, flags) {
   }
 }
 
+// The cast a project would need sheets for. Deterministic and free: the text model only rewrites
+// the prompts, and `--plan` skips even that, so the operator can see the arithmetic before any
+// Flow credit is spent.
+async function planCharacters(store, projectId, flags) {
+  if (!projectId) throw new Error('A project id is required.');
+  const { MAX_AUTO_CHARACTERS, MAX_REFERENCE_IMAGES, narrationForCast, planCharacterCast, suggestCharacterCast } = await import('./src/core/character-cast.mjs');
+  const { loadStyleBible } = await import('./src/core/style-bible.mjs');
+  const { intelligenceContext } = await import('./src/providers/intelligence.mjs');
+  const loaded = await store.load(projectId);
+  const narration = await narrationForCast(loaded.paths);
+  if (!narration.trim()) throw new HistoryAIError('Dự án chưa có lời đọc để dò nhân vật.', { code: 'CAST_NO_NARRATION' });
+
+  const provider = flags.plan ? null : await intelligenceContext(ROOT_DIR, loaded.config);
+  const styleBible = await loadStyleBible(loaded.paths, loaded.project);
+  const suggestion = await suggestCharacterCast(narration, { ai: provider, styleBible, project: loaded.project, limit: MAX_AUTO_CHARACTERS });
+  const planned = await planCharacterCast(loaded.paths, suggestion.characters);
+  const { referenceManifest } = await import('./src/core/references.mjs');
+  const manifest = await referenceManifest(loaded.paths);
+  const summary = {
+    projectId, source: suggestion.source, warning: suggestion.warning || null,
+    maxReferenceImages: MAX_REFERENCE_IMAGES,
+    referenceImagesUsed: manifest.images.length,
+    characters: planned,
+  };
+  if (flags.json) { console.log(JSON.stringify(summary, null, 2)); return; }
+  if (suggestion.source === 'candidates-only' && suggestion.reason === 'AI_OFF') {
+    console.log(`Tìm thấy ${suggestion.candidates.length} ứng viên nhưng chưa bật AI, nên không phân biệt được người với địa danh/triều đại:`);
+    console.log(`  ${suggestion.candidates.map(entry => `${entry.name} (${entry.mentions})`).join(', ')}`);
+    console.log('Bật AI trong Kết nối AI rồi chạy lại, hoặc dùng `character create` để chỉ định nhân vật bằng tay.');
+    return;
+  }
+  if (suggestion.warning) console.log(`Cảnh báo: ${suggestion.warning.message}`);
+  if (!planned.length) {
+    console.log('AI không xác nhận nhân vật nào trong danh sách ứng viên.');
+    if (suggestion.candidates.length) console.log(`Ứng viên đã xét: ${suggestion.candidates.map(entry => entry.name).join(', ')}`);
+    console.log(`Dùng \`historyai character create ${projectId} --name <tên> --face-prompt <mô tả>\` để chỉ định bằng tay.`);
+    return;
+  }
+  console.log(`Nguồn: AI chọn từ ${suggestion.candidates.length} ứng viên · trần Flow: ${MAX_REFERENCE_IMAGES} ảnh tham chiếu (đang dùng ${manifest.images.length})`);
+  console.table(planned.map(entry => ({
+    name: entry.name, mentions: entry.mentions, images: entry.slots,
+    'đã có': entry.alreadyInstalled ? 'có' : '', 'vừa trần': entry.fits ? '' : 'KHÔNG',
+  })));
+  console.log(`Chạy \`historyai character auto ${projectId}\` để tạo ${planned.filter(entry => entry.fits && !entry.alreadyInstalled).length} character sheet.`);
+}
+
+async function autoCharacters(store, projectId, flags) {
+  if (!projectId) throw new Error('A project id is required.');
+  const { generateCharacterCast, narrationForCast, planCharacterCast, suggestCharacterCast, MAX_AUTO_CHARACTERS } = await import('./src/core/character-cast.mjs');
+  const { loadStyleBible } = await import('./src/core/style-bible.mjs');
+  const { intelligenceContext } = await import('./src/providers/intelligence.mjs');
+  const { loadFlowSettings } = await import('./src/providers/visual/flow-browser-settings.mjs');
+  const { invalidate } = await import('./src/core/studio.mjs');
+  const flowProject = flowProjectId(loadFlowSettings(ROOT_DIR)?.projectUrl);
+  if (!flowProject) {
+    throw new HistoryAIError('Chưa cấu hình dự án Google Flow.', {
+      code: 'GFLOW_PROJECT_REQUIRED',
+      details: { action: 'Mở Kết nối Google Flow, lưu đường dẫn https://flow.google.com/project/<id> rồi thử lại.' },
+    });
+  }
+  const loaded = await store.load(projectId);
+  const narration = await narrationForCast(loaded.paths);
+  if (!narration.trim()) throw new HistoryAIError('Dự án chưa có lời đọc để dò nhân vật.', { code: 'CAST_NO_NARRATION' });
+
+  // Plan outside the lock: this calls the text model and reads the manifest, and none of it may
+  // block the Studio. Only the install is a project mutation.
+  const provider = await intelligenceContext(ROOT_DIR, loaded.config);
+  const styleBible = await loadStyleBible(loaded.paths, loaded.project);
+  const suggestion = await suggestCharacterCast(narration, { ai: provider, styleBible, project: loaded.project, limit: MAX_AUTO_CHARACTERS });
+  const planned = (await planCharacterCast(loaded.paths, suggestion.characters)).filter(entry => entry.fits && !entry.alreadyInstalled);
+  if (!planned.length) { console.log('Không có character sheet nào cần tạo.'); return; }
+  if (suggestion.warning) console.log(`Cảnh báo: ${suggestion.warning.message}`);
+  console.log(`Tạo ${planned.length} character sheet qua gflow (tốn credit Flow).`);
+
+  // Each sheet generates before the lock is taken, for the same reason `character create` does: a
+  // credit-spending call can take minutes. The install itself is serialised per sheet.
+  const aliasesByName = Object.fromEntries(suggestion.characters.map(entry => [entry.name, entry.aliases]));
+  const lockToken = await store.acquireLock(projectId);
+  try {
+    const result = await generateCharacterCast(ROOT_DIR, loaded.paths, planned, {
+      projectId: flowProject, aliasesByName, model: flags.model,
+      onProgress: (event) => {
+        if (event.type === 'started') console.log(`→ ${event.name}`);
+        if (event.type === 'installed') console.log(`✓ ${event.name} (${event.referenceIds.join(', ')})`);
+        if (event.type === 'skipped') console.log(`↷ ${event.name} (${event.reason})`);
+      },
+    });
+    if (result.generated.length) {
+      invalidate(loaded.state, 'storyboard');
+      await store.saveState(projectId, loaded.state);
+      await store.event(projectId, 'character.cast_installed', {
+        generated: result.generated, skipped: result.skipped, source: suggestion.source,
+      });
+      console.log(`Đã tạo ${result.generated.length} character sheet. Storyboard và các bước sau đã cũ; chạy \`historyai run ${projectId}\`.`);
+    }
+  } finally {
+    await store.releaseLock(projectId, lockToken);
+  }
+}
+
 async function main() {
   await loadEnvironment(ROOT_DIR);
   const { positionals, flags } = parse(process.argv.slice(2));
@@ -436,9 +538,10 @@ async function main() {
       await ingestFlow(store, maybeId, flags.from);
       break;
     case 'character':
-      if (subcommand !== 'create') throw new Error('Use: historyai character create <project-id> --name <name> --face-prompt <text>');
-      await createCharacter(store, maybeId, flags);
-      break;
+      if (subcommand === 'create') { await createCharacter(store, maybeId, flags); break; }
+      if (subcommand === 'plan') { await planCharacters(store, maybeId, flags); break; }
+      if (subcommand === 'auto') { await autoCharacters(store, maybeId, flags); break; }
+      throw new Error('Use: historyai character create|plan|auto <project-id> ...');
     case 'demo': {
       const created = await store.create({
         title: DEMO_TITLE,
