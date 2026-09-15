@@ -91,8 +91,36 @@ test('all Flow prompts share one Style Bible and recurring entities receive cano
   } finally { await rm(projectDir, { recursive: true, force: true }); }
 });
 
-test('visual and prompt agents fall back safely when AI keeps returning the wrong structure', async () => {
-  const projectDir = await mkdtemp(path.join(os.tmpdir(), 'historyai-ai-shape-fallback-'));
+test('prompting records which scenes wanted more references than Flow accepts', async () => {
+  const projectDir = await mkdtemp(path.join(os.tmpdir(), 'historyai-reference-overflow-'));
+  const paths = { projectDir, input: path.join(projectDir, 'input'), artifacts: path.join(projectDir, 'artifacts') };
+  try {
+    await mkdir(paths.input, { recursive: true });
+    // Nine STYLE images attach to every scene unconditionally, so any scene is over the ceiling.
+    await atomicWriteJson(path.join(paths.input, 'reference-images.json'), { schemaVersion: 1, images: Array.from({ length: 9 }, (_, index) => ({
+      id: `ref-${String(index + 1).repeat(8)}`, filename: `style-${index}.webp`, originalName: `style-${index}.webp`,
+      role: 'style-and-character', sha256: String(index), path: `input/references/style-${index}.webp`, entity_type: 'STYLE',
+    })) });
+    await atomicWriteJson(path.join(paths.artifacts, 'beats', 'semantic-beats.json'), { audioDurationMs: 3500, timingSource: 'test', beats: [
+      { startWord: 0, endWord: 5, startMs: 0, endMs: 3500, narration: 'Ngô Quyền đứng trước các tướng lĩnh.', boundaryReason: 'sentence-end' },
+    ] });
+    const project = { metadata: { visualStyle: 'cinematic-documentary', era: 'Vietnam, 938', location: 'Bạch Đằng' } };
+    const config = { timing: {}, visual: { model: 'nano-banana', videoModel: 'flow-video' }, budget: { profile: 'BALANCED' } };
+    await new VisualDirectorAgent().run({ paths, project, config });
+    await new PromptingAgent().run({ paths, project, config, providers: {} });
+
+    const promptManifest = await readJson(path.join(paths.artifacts, 'prompts', 'prompts.json'));
+    assert.equal(promptManifest.maxSceneReferences, 7);
+    assert.equal(promptManifest.referenceOverflow.length, 1);
+    const [overflow] = promptManifest.referenceOverflow;
+    assert.equal(overflow.sceneId, promptManifest.prompts[0].sceneId);
+    assert.equal(overflow.matched, 9, 'every STYLE image matched');
+    assert.equal(overflow.attached, 7, 'only the host ceiling is attached');
+    assert.equal(promptManifest.prompts[0].referenceImageIds.length, 7);
+  } finally { await rm(projectDir, { recursive: true, force: true }); }
+});
+
+test('visual and prompt agents fall back safely when AI keeps returning the wrong structure', async () => {  const projectDir = await mkdtemp(path.join(os.tmpdir(), 'historyai-ai-shape-fallback-'));
   const paths = { projectDir, input: path.join(projectDir, 'input'), artifacts: path.join(projectDir, 'artifacts') };
   try {
     await mkdir(paths.input, { recursive: true });

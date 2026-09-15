@@ -225,6 +225,14 @@ function renderScript(panel) {
     const strip = node('div', undefined, 'reference-preview');
     for (const reference of references) { const item = node('div', undefined, 'reference-item'); const img = node('img'); img.src = api('/artifact/' + reference.path); img.alt = reference.originalName; item.append(img, node('span', reference.originalName)); strip.append(item); }
     panel.append(strip);
+    // Flow drops references past its ingredient ceiling silently, which surfaces later as
+    // unexplained identity drift. Say which scenes were trimmed so the operator can delete or
+    // merge the least important images instead of debugging a mystery.
+    const overflow = state.review.prompts?.referenceOverflow || [];
+    if (overflow.length) {
+      const limit = state.review.prompts?.maxSceneReferences;
+      panel.append(node('p', `${overflow.length} cảnh khớp nhiều ảnh tham chiếu hơn mức Flow nhận (${limit} ảnh). Chỉ ${limit} ảnh đầu danh sách được gắn: ${overflow.map(item => `${item.sceneId} (${item.attached}/${item.matched})`).join(', ')}. Hãy xoá hoặc gộp bớt ảnh ít quan trọng rồi chạy lại.`, 'error'));
+    }
     const manager = node('details'); manager.append(node('summary', 'Quản lý thực thể tham chiếu'));
     for (const reference of references) {
       const row = node('div', undefined, 'entity-reference-row');
@@ -396,6 +404,11 @@ function renderSceneDetail(root, scene) {
   const promptRecord = state.review.prompts?.prompts.find(item => item.sceneId === scene.id);
   const job = state.review.jobs?.jobs?.[scene.id];
   root.append(node('h3', `${sceneDisplayName(scene)}${scene.manual_override ? ' · Đã chỉnh tay' : ''}`));
+  if (promptRecord?.referenceImageIds?.length) {
+    const attached = promptRecord.referenceImageIds.length;
+    const trimmed = (state.review.prompts?.referenceOverflow || []).some(item => item.sceneId === scene.id);
+    root.append(node('p', `Ảnh tham chiếu gắn cho cảnh này: ${attached}${trimmed ? ' · đã bị cắt bớt theo mức Flow nhận' : ''}`, trimmed ? 'error' : 'muted'));
+  }
   const previewArtifact = sceneArtifact(scene.asset_timeline) || state.data.state.artifacts[`render.video-fit.${scene.id}`] || state.data.state.artifacts[`render.motion.${scene.id}`] || state.data.state.artifacts[`visual.approved.${scene.id}`] || state.data.state.artifacts[`visual.raw.${scene.id}`];
   const preview = node('div', undefined, 'scene-preview'); preview.dataset.artifactPath = artifactVersion(previewArtifact); preview.append(mediaPlayer(previewArtifact)); root.append(preview);
   if (scene.media_type === 'VIDEO') {
