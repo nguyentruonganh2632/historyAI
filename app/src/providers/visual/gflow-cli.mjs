@@ -26,7 +26,7 @@ export function flowProjectId(projectUrl) {
   }
 }
 
-function gflowEnv(rootDir) {
+export function gflowEnv(rootDir) {
   return {
     ...process.env,
     GFLOW_CLI_HOME: path.join(rootDir, 'tools', 'flow', 'profiles', 'gflow-cli'),
@@ -53,7 +53,7 @@ async function chromeExecutable() {
   return '';
 }
 
-function execute(command, args, { cwd, env, timeoutMs = 1_200_000, windowsHide = true } = {}) {
+export function execute(command, args, { cwd, env, timeoutMs = 1_200_000, windowsHide = true } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { cwd, env, shell: false, windowsHide });
     let stdout = '';
@@ -76,7 +76,7 @@ function execute(command, args, { cwd, env, timeoutMs = 1_200_000, windowsHide =
   });
 }
 
-function parseJsonOutput(text) {
+export function parseJsonOutput(text) {
   const value = String(text || '').trim();
   if (!value) return null;
   try { return JSON.parse(value); } catch {}

@@ -16,7 +16,7 @@ import {
   computeFlowBatchId,
   FLOW_BATCH_SCHEMA_VERSION,
 } from './src/providers/visual/flow-manifest.mjs';
-import { gflowExecutable } from './src/providers/visual/gflow-cli.mjs';
+import { gflowExecutable, flowProjectId } from './src/providers/visual/gflow-cli.mjs';
 
 function parse(argv) {
   const positionals = [];
@@ -52,6 +52,9 @@ Commands:
   historyai retry <project-id> --from <stage>
   historyai status <project-id> [--json]
   historyai flow ingest <project-id> --from <download-folder>
+  historyai character create <project-id> --name <name> --face-prompt <text>
+      [--body-prompt <description>] [--personality <notes>] [--voice <name>]
+      [--model nano2|nanopro] [--aliases <a,b>]
   historyai demo [--synthetic-tts]
   historyai serve [--port 4311]
 
@@ -350,6 +353,50 @@ export async function ingestFlow(store, projectId, sourceFolder, { quiet = false
   }
 }
 
+async function createCharacter(store, projectId, flags) {
+  if (!projectId) throw new Error('A project id is required.');
+  const { createCharacterSheet, installCharacterSheet } = await import('./src/core/character-sheet.mjs');
+  const { loadFlowSettings } = await import('./src/providers/visual/flow-browser-settings.mjs');
+  const { invalidate } = await import('./src/core/studio.mjs');
+  const flowProject = flowProjectId(loadFlowSettings(ROOT_DIR)?.projectUrl);
+  if (!flowProject) {
+    throw new HistoryAIError('Chưa cấu hình dự án Google Flow.', {
+      code: 'GFLOW_PROJECT_REQUIRED',
+      details: { action: 'Mở Kết nối Google Flow, lưu đường dẫn https://flow.google.com/project/<id> rồi thử lại.' },
+    });
+  }
+  const aliases = String(flags.aliases || '').split(',').map((value) => value.trim()).filter(Boolean);
+
+  // Generate before taking the lock: a character sheet spends Flow credits and can take minutes,
+  // and holding the project lock that whole time would block the Studio and any concurrent run.
+  const sheet = await createCharacterSheet(ROOT_DIR, {
+    projectId: flowProject,
+    name: flags.name,
+    facePrompt: flags.facePrompt,
+    bodyPrompt: flags.bodyPrompt,
+    personality: flags.personality,
+    voice: flags.voice,
+    model: flags.model,
+  });
+
+  const lockToken = await store.acquireLock(projectId);
+  try {
+    const loaded = await store.load(projectId);
+    const installed = await installCharacterSheet(loaded.paths, sheet, { aliases });
+    // A new reference changes what every scene may attach, so downstream stages must re-run.
+    invalidate(loaded.state, 'storyboard');
+    await store.saveState(projectId, loaded.state);
+    await store.event(projectId, 'character.sheet_installed', {
+      entityId: sheet.entityId, name: sheet.name, referenceIds: installed.map((image) => image.id),
+    });
+    console.log(`Character ${sheet.name} (${sheet.entityId}) — ${installed.length} reference image(s):`);
+    for (const image of installed) console.log(`  ${image.id}  ${image.originalName}`);
+    console.log('Storyboard and later stages are stale; run `historyai run ' + projectId + '` to rebuild them.');
+  } finally {
+    await store.releaseLock(projectId, lockToken);
+  }
+}
+
 async function main() {
   await loadEnvironment(ROOT_DIR);
   const { positionals, flags } = parse(process.argv.slice(2));
@@ -387,6 +434,10 @@ async function main() {
     case 'flow':
       if (subcommand !== 'ingest') throw new Error('Use: historyai flow ingest <project-id> --from <folder>');
       await ingestFlow(store, maybeId, flags.from);
+      break;
+    case 'character':
+      if (subcommand !== 'create') throw new Error('Use: historyai character create <project-id> --name <name> --face-prompt <text>');
+      await createCharacter(store, maybeId, flags);
       break;
     case 'demo': {
       const created = await store.create({

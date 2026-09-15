@@ -6,7 +6,11 @@ import { atomicWriteFile, atomicWriteJson, ensureDir, readJson, sha256File } fro
 import { ValidationError } from './errors.mjs';
 import { invalidate } from './studio.mjs';
 
-export const MAX_REFERENCE_IMAGES = 6;
+// Matches the host's own ceiling: Google Flow's omni-flash composer accepts at most 7 ingredient
+// references per generation (verified against the vendored gflow source, api/video.py). Capping the
+// project manifest to the same number means a scene can attach every reference it matches without
+// the per-scene limit in reference-manager.mjs silently dropping one.
+export const MAX_REFERENCE_IMAGES = 7;
 export const MAX_REFERENCE_BYTES = 12_000_000;
 
 export async function referenceManifest(paths) {
